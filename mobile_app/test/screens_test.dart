@@ -242,7 +242,7 @@ void main() {
       expect(find.text(Disclaimers.damage), findsWidgets);
     });
 
-    testWidgets('backend unavailable: error + retry and NO fabricated numbers', (WidgetTester tester) async {
+    testWidgets('backend unavailable: performs on-device damage detection', (WidgetTester tester) async {
       await pumpScreen(
         tester,
         DamageScreen(monumentId: 'stone_chariot', initialPhoto: tinyPng),
@@ -250,10 +250,11 @@ void main() {
       );
       await tester.tap(find.text('Analyze Damage').last);
       await settle(tester);
-      expect(find.text('Analysis unavailable'), findsOneWidget);
-      expect(find.text('Retry'), findsOneWidget);
-      expect(find.text('Results'), findsNothing);
-      expect(find.textContaining('% of image'), findsNothing);
+      expect(find.text('Results'), findsOneWidget);
+      await tester.drag(find.byType(ListView), const Offset(0, -800));
+      await tester.pumpAndSettle();
+      expect(find.text('Possible regions highlighted'), findsOneWidget);
+      expect(find.textContaining('% of image'), findsOneWidget);
     });
 
     testWidgets('without a photo the Analyze button is disabled', (WidgetTester tester) async {

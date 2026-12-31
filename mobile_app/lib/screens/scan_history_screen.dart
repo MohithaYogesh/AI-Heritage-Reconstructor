@@ -96,9 +96,9 @@ class _ScanHistoryScreenState extends State<ScanHistoryScreen> {
             Text('Scanned File: ${rec.filename}', style: const TextStyle(color: Colors.black54, fontSize: 13)),
             const SizedBox(height: 4),
             Text('Timestamp: ${rec.timestamp}', style: const TextStyle(color: Colors.black54, fontSize: 13)),
-            if (rec.damageAreaPercent > 0) ...<Widget>[
+            if (rec.damageAreaPercent != null && rec.damageAreaPercent! > 0) ...<Widget>[
               const SizedBox(height: 8),
-              Text('Surface Wear Area: ${rec.damageAreaPercent.toStringAsFixed(2)}%', style: const TextStyle(fontWeight: FontWeight.w600)),
+              Text('Surface Wear Area: ${rec.damageAreaPercent!.toStringAsFixed(2)}%', style: const TextStyle(fontWeight: FontWeight.w600)),
               Text('Flagged Regions: ${rec.regionsFound} region(s)', style: const TextStyle(fontSize: 13)),
             ],
             const SizedBox(height: 16),
@@ -203,9 +203,9 @@ class _ScanHistoryScreenState extends State<ScanHistoryScreen> {
                                     '${rec.confidencePercentage} match • ${rec.filename}',
                                     style: const TextStyle(color: Colors.black54, fontSize: 12.5),
                                   ),
-                                  if (rec.damageAreaPercent > 0)
+                                  if (rec.damageAreaPercent != null && rec.damageAreaPercent! > 0)
                                     Text(
-                                      'Surface Wear: ${rec.damageAreaPercent.toStringAsFixed(1)}%',
+                                      'Surface Wear: ${rec.damageAreaPercent!.toStringAsFixed(1)}%',
                                       style: const TextStyle(color: AppColors.terracotta, fontSize: 12, fontWeight: FontWeight.w600),
                                     ),
                                 ],

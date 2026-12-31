@@ -3,11 +3,15 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 
 import '../../models/api_models.dart';
 import '../../models/monument.dart';
 import '../constants/app_constants.dart';
+import 'local_classifier.dart';
+import 'local_damage_service.dart';
+import 'local_database.dart';
 
 enum ApiErrorKind { network, timeout, notFound, client, server, invalidResponse }
 
@@ -66,17 +70,48 @@ class HeritageApi {
         return Monument.fromJson(_asMap(json));
       });
 
-  Future<IdentifyResult> identify(Uint8List bytes, {String filename = 'photo.jpg'}) =>
-      _guard<IdentifyResult>(() async {
+  final LocalClassifier _localClassifier = LocalClassifier();
+  final LocalDamageService _localDamage = const LocalDamageService();
+
+  Future<IdentifyResult> identify(Uint8List bytes, {String filename = 'photo.jpg'}) async {
+    try {
+      final IdentifyResult res = await _guard<IdentifyResult>(() async {
         final Object? json = _decode(await _upload('/identify', bytes, filename));
         return IdentifyResult.fromJson(_asMap(json));
       });
+      _saveLocalScanRecord(bytes, filename, res);
+      return res;
+    } on ApiException catch (e) {
+      if (!e.isConnectivity) rethrow;
+      final IdentifyResult? localRes = await _localClassifier.classify(bytes);
+      if (localRes != null) {
+        _saveLocalScanRecord(bytes, filename, localRes);
+        return localRes;
+      }
+      rethrow;
+    } catch (_) {
+      final IdentifyResult? localRes = await _localClassifier.classify(bytes);
+      if (localRes != null) {
+        _saveLocalScanRecord(bytes, filename, localRes);
+        return localRes;
+      }
+      rethrow;
+    }
+  }
 
-  Future<DamageResult> analyzeDamage(Uint8List bytes, {String filename = 'photo.jpg'}) =>
-      _guard<DamageResult>(() async {
+  Future<DamageResult> analyzeDamage(Uint8List bytes, {String filename = 'photo.jpg'}) async {
+    try {
+      return await _guard<DamageResult>(() async {
         final Object? json = _decode(await _upload('/analyze-damage', bytes, filename));
         return DamageResult.fromJson(_asMap(json));
       });
+    } on ApiException catch (e) {
+      if (!e.isConnectivity) rethrow;
+      return _localDamage.analyze(bytes);
+    } catch (_) {
+      return _localDamage.analyze(bytes);
+    }
+  }
 
   Future<ComparisonInfo> comparison(String id) => _guard<ComparisonInfo>(() async {
         final Object? json = _decode(await _get('/comparison/$id'));
@@ -112,20 +147,59 @@ class HeritageApi {
             .toList();
       });
 
-  Future<List<ScanHistoryRecord>> getScanHistory() => _guard<List<ScanHistoryRecord>>(() async {
-        final Object? json = _decode(await _get('/history'));
-        if (json is! List<dynamic>) {
-          throw const ApiException(ApiErrorKind.invalidResponse, 'The server sent an unexpected response.');
-        }
-        return json
+  void _saveLocalScanRecord(Uint8List bytes, String filename, IdentifyResult res) {
+    try {
+      final DamageResult damageRes = _localDamage.analyze(bytes);
+      final ScanHistoryRecord record = ScanHistoryRecord(
+        id: DateTime.now().millisecondsSinceEpoch % 100000,
+        timestamp: DateTime.now().toIso8601String(),
+        filename: filename,
+        prediction: res.name,
+        confidenceScore: res.confidence ?? 0.0,
+        confidencePercentage: res.confidence != null ? '${(res.confidence! * 100).toStringAsFixed(1)}%' : '0%',
+        isValidMonument: !res.isUnknown,
+        damageAreaPercent: damageRes.damageAreaPercent,
+        regionsFound: damageRes.regionsFound,
+        disclaimer: 'Visual indicator only — not a structural engineering assessment.',
+      );
+      LocalDatabase.instance.insertScanRecord(record);
+    } catch (e) {
+      debugPrint('[HeritageApi] Failed to save local scan record: $e');
+    }
+  }
+
+  Future<List<ScanHistoryRecord>> getScanHistory() async {
+    final List<ScanHistoryRecord> localRecords = await LocalDatabase.instance.getScanRecords();
+    try {
+      final Object? json = _decode(await _get('/history'));
+      if (json is List<dynamic>) {
+        final List<ScanHistoryRecord> remoteRecords = json
             .map<ScanHistoryRecord>((dynamic e) => ScanHistoryRecord.fromJson(e as Map<String, dynamic>))
             .toList();
-      });
+        final Map<int, ScanHistoryRecord> combined = <int, ScanHistoryRecord>{};
+        for (final ScanHistoryRecord r in remoteRecords) {
+          combined[r.id] = r;
+        }
+        for (final ScanHistoryRecord l in localRecords) {
+          combined[l.id] = l;
+        }
+        return combined.values.toList()..sort((ScanHistoryRecord a, ScanHistoryRecord b) => b.id.compareTo(a.id));
+      }
+    } catch (_) {
+      // Offline: return local SQLite records
+    }
+    return localRecords;
+  }
 
-  Future<void> clearScanHistory() => _guard<void>(() async {
-        final http.Response res = await _client.delete(_uri('/history')).timeout(timeout);
-        _decode(res);
-      });
+  Future<void> clearScanHistory() async {
+    await LocalDatabase.instance.clearScanHistory();
+    try {
+      final http.Response res = await _client.delete(_uri('/history')).timeout(timeout);
+      _decode(res);
+    } catch (_) {
+      // Offline
+    }
+  }
 
   /// Downloads the GLB. A 404 becomes an [ApiException] with the server's helpful message.
   Future<Uint8List> downloadModel(String id) => _guard<Uint8List>(() async {

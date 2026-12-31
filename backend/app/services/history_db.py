@@ -1,15 +1,22 @@
-"""Persistent SQLite database service for user scan history and AI restoration history."""
-from __future__ import annotations
-
 import datetime
+import os
 import sqlite3
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-DB_PATH = Path(__file__).resolve().parent.parent.parent / "history.db"
+def _get_db_path() -> Path:
+    env_path = os.getenv("HERITAGE_DB_PATH")
+    if env_path:
+        return Path(env_path)
+    if Path("/data").is_dir():
+        return Path("/data/history.db")
+    return Path(__file__).resolve().parent.parent.parent / "history.db"
+
+DB_PATH = _get_db_path()
 
 
 def _get_connection() -> sqlite3.Connection:
+    DB_PATH.parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(str(DB_PATH))
     conn.row_factory = sqlite3.Row
     return conn
