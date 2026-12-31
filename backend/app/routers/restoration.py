@@ -13,18 +13,26 @@ from PIL import Image
 
 from ..config import Settings, get_settings
 from ..services import history_db
-from ..services.restoration import LamaRestoration
+# LaMa/PyTorch is loaded lazily only when restoration is requested.
 from ..services.image_validation import validate_upload
 
 router = APIRouter(tags=["restoration"])
 
 # Cached singleton instance so the LaMa model is loaded once and reused efficiently
-_RESTORER_INSTANCE: Optional[LamaRestoration] = None
+_RESTORER_INSTANCE = None
 
 
-def _get_restorer() -> LamaRestoration:
+def _get_restorer():
     global _RESTORER_INSTANCE
     if _RESTORER_INSTANCE is None:
+        try:
+            from ..services.restoration import LamaRestoration
+        except ImportError as exc:
+            raise HTTPException(
+                status_code=503,
+                detail="LaMa restoration is unavailable on this deployment."
+            ) from exc
+
         _RESTORER_INSTANCE = LamaRestoration()
         _RESTORER_INSTANCE.load()
     return _RESTORER_INSTANCE
@@ -73,6 +81,8 @@ async def restore_image(
     # 4. Load & Reuse LaMa model singleton
     try:
         restorer = _get_restorer()
+    except HTTPException:
+        raise
     except Exception as exc:
         raise HTTPException(
             status_code=500, detail=f"Failed to load LaMa restoration model: {exc}"
