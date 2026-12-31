@@ -1,0 +1,14 @@
+.git
+**/__pycache__
+**/*.pyc
+**/.venv
+**/venv
+mobile_app/
+documentation/
+backend/ai_models/*.pt
+backend/ai_models/*.keras
+backend/ai_models/*.h5
+backend/*.db
+.env
+.env.*
+*.log
